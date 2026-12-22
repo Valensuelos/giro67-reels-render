@@ -1,4 +1,5 @@
 """Compositor editorial Giro 67; geometria compartilhada com vídeo."""
+import re
 import urllib.error
 from PIL import Image, ImageDraw, ImageFont, ImageOps, PngImagePlugin
 from photo_quality import prepare_photo
@@ -52,7 +53,8 @@ def _text_block(draw, value, x, y, width, height, size, max_lines, bold, fill, w
         draw.text((x-a, y+i*step-b), row, font=ft, fill=fill)
 
 
-MIN_PHOTO_BOTTOM = 721
+MIN_PHOTO_BOTTOM = PHOTO_BOTTOM
+TITLE_Y, TITLE_HEIGHT, TITLE_LINES = 1192, 248, 3
 TITLE_X, TITLE_WIDTH = 104, 870
 
 
@@ -80,21 +82,54 @@ def headline_rows(draw, title, ft, width=TITLE_WIDTH):
     return rows
 
 
-def headline_layout(draw, title):
-    """Mantém 76 px; redistribui a foto e o resumo antes de reduzir a fonte."""
-    for size in range(TITLE_FONT_SIZE, 27, -2):
-        ft = face(size, True)
-        rows = headline_rows(draw, title, ft)
-        heights = [draw.textbbox((0,0), row, font=ft)[3] -
-                   draw.textbbox((0,0), row, font=ft)[1] for row in rows]
-        step = max(round(size*1.10), max(heights, default=size)+6)
-        height = (len(rows)-1)*step + (heights[-1] if heights else size)
-        for with_summary, end in ((True, 1436), (False, 1634)):
-            bottom = min(PHOTO_BOTTOM, end-41-height)
-            bottom -= (bottom-PHOTO_TOP) % 2
-            if bottom >= MIN_PHOTO_BOTTOM:
-                return ft, rows, step, height, bottom, with_summary
-    raise ValueError('Manchete excepcionalmente longa não cabe de forma legível; nenhuma palavra foi cortada.')
+def headline_layout(draw, title, summary=''):
+    """Área e fonte fixas; encurta o texto, nunca a janela de mídia."""
+    ft = face(TITLE_FONT_SIZE, True)
+    step = round(TITLE_FONT_SIZE * 1.10)
+
+    def fit(value):
+        rows = headline_rows(draw, value, ft)
+        if not rows or len(rows) > TITLE_LINES:
+            return None
+        for i, row in enumerate(rows):
+            left, top, right, bottom = draw.textbbox((0,0), row, font=ft)
+            if right-left > TITLE_WIDTH or i*step+bottom-top > TITLE_HEIGHT:
+                return None
+        return rows
+
+    rows = fit(title)
+    if rows:
+        return ft, rows, step
+
+    # Uma frase completa do próprio título é preferível ao corte.
+    sentences = re.split(r'(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ])', title)
+    if len(sentences) > 1 and len(sentences[0].split()) >= 5:
+        rows = fit(sentences[0])
+        if rows:
+            return ft, rows, step
+
+    # Sem inferir fatos: preserva palavras originais e sinaliza a abreviação.
+    words = title.split()
+    for n in range(len(words)-1, 0, -1):
+        prefix = ' '.join(words[:n]).rstrip(' ,;:-–—')
+        if prefix:
+            rows = fit(prefix+'…')
+            if rows:
+                return ft, rows, step
+
+    # Caso excepcional (uma palavra sem espaços longa demais).
+    # Usa uma frase da descrição somente se couber integralmente.
+    for sentence in re.split(r'(?<=[.!?])\s+', summary):
+        if len(sentence.split()) >= 4:
+            rows = fit(sentence)
+            if rows:
+                return ft, rows, step
+    prefix = words[0] if words else title
+    for n in range(len(prefix), 0, -1):
+        rows = fit(prefix[:n]+'…')
+        if rows:
+            return ft, rows, step
+    return ft, ['Notícia do Giro 67'], step
 
 
 def make_news_frame(meta,path,photo,logo,image_from_url,safe_text,font,wrapped_lines,write_lines):
@@ -124,19 +159,19 @@ def make_news_frame(meta,path,photo,logo,image_from_url,safe_text,font,wrapped_l
         d.text((540,198),'GIRO 67',font=face(114,True),fill=WHITE,anchor='mm')
     d=ImageDraw.Draw(im)
     d.text((540,318),'INFORMAÇÃO EM TEMPO REAL',font=face(30,True),fill='#d7e7fa',anchor='mm')
-    ft,rows,step,title_height,photo_bottom,with_summary=headline_layout(d,title)
+    ft,rows,step=headline_layout(d,title,summary)
+    photo_bottom=PHOTO_BOTTOM
     photo=prepare_photo(photo,(WIDTH,photo_bottom-PHOTO_TOP))
     im.alpha_composite(photo.convert('RGBA'),(0,PHOTO_TOP))
     photo_overlay(im,photo_bottom)
     d=ImageDraw.Draw(im)
-    title_y=photo_bottom+41
-    d.rectangle((72,title_y-2,82,title_y+title_height),fill=RED)
+    title_y=TITLE_Y
+    d.rectangle((72,1190,82,1433),fill=RED)
     for i,row in enumerate(rows):
         a,b,_,_=d.textbbox((0,0),row,font=ft)
         d.text((TITLE_X-a,title_y+i*step-b),row,font=ft,fill=WHITE)
-    if with_summary:
-        d.line((72,1462,976,1462),fill='#3b5678',width=2)
-        _text_block(d,summary,72,1491,876,143,SUMMARY_FONT_SIZE,3,False,'#e1ebf8',wrapped_lines)
+    d.line((72,1462,976,1462),fill='#3b5678',width=2)
+    _text_block(d,summary,72,1491,876,143,SUMMARY_FONT_SIZE,3,False,'#e1ebf8',wrapped_lines)
     d.rounded_rectangle((72,1663,920,1747),radius=12,fill=RED)
     d.text((98,1681),'GIRO67.COM.BR',font=face(40,True),fill=WHITE)
     d.text((889,1698),'LEIA MAIS  →',font=face(28,True),fill=WHITE,anchor='rm')

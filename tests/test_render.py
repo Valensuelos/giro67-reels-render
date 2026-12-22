@@ -45,31 +45,49 @@ class RenderUnitTest(unittest.TestCase):
             with Image.open(path) as img:
                 self.assertEqual(img.size, (1080, 1920))
 
-    def test_complete_headline_and_video_window(self):
+    def test_fixed_headline_and_video_window(self):
         import tempfile
         from PIL import ImageDraw
-        from news_layout import headline_layout, TITLE_FONT_SIZE, PHOTO_TOP
+        from news_layout import (headline_layout, TITLE_FONT_SIZE, TITLE_LINES,
+                                 TITLE_Y, PHOTO_TOP, PHOTO_BOTTOM, TITLE_WIDTH,
+                                 TITLE_HEIGHT)
         from video_media import frame_photo_bottom, make_overlay
-        title = ('Governo de Mato Grosso do Sul anuncia novas medidas '
-                 'para apoiar famílias atingidas pelas fortes chuvas '
-                 'em diversos municípios da região')
+        short = 'Giro 67 informa'
+        long = ('Governo de Mato Grosso do Sul anuncia novas medidas '
+                'para apoiar famílias atingidas pelas fortes chuvas '
+                'em diversos municípios da região')
         canvas = Image.new('RGB', (1080,1920))
-        ft,rows,step,height,bottom,summary = headline_layout(ImageDraw.Draw(canvas),title)
-        self.assertEqual(ft.size,TITLE_FONT_SIZE)
-        self.assertEqual(' '.join(rows), title)
-        self.assertGreater(len(rows),3)
-        self.assertLess(bottom,1151)
-        self.assertEqual((bottom-PHOTO_TOP)%2,0)
+        painter = ImageDraw.Draw(canvas)
+        ft, rows, step = headline_layout(painter, short)
+        self.assertEqual(' '.join(rows), short)
+        ft2, rows2, step2 = headline_layout(painter, long)
+        self.assertEqual(ft.size, TITLE_FONT_SIZE)
+        self.assertEqual(ft2.size, TITLE_FONT_SIZE)
+        self.assertEqual(step, step2)
+        self.assertLessEqual(len(rows2), TITLE_LINES)
+        self.assertTrue(rows2[-1].endswith('…'))
+        self.assertTrue(long.startswith(' '.join(rows2).rstrip('…')))
+        for i, row in enumerate(rows2):
+            left, top, right, bottom = painter.textbbox((0,0),row,font=ft2)
+            self.assertLessEqual(right-left, TITLE_WIDTH)
+            self.assertLessEqual(i*step2+bottom-top, TITLE_HEIGHT)
         with tempfile.TemporaryDirectory() as temp:
-            frame=str(Path(temp)/'frame.png')
-            overlay=str(Path(temp)/'overlay.png')
-            render.make_frame({'title':title,'summary':'Resumo curto.'},
-                              path=frame,photo=canvas)
-            self.assertEqual(frame_photo_bottom(frame),bottom)
-            make_overlay(frame,overlay)
-            with Image.open(overlay) as im:
-                self.assertEqual(im.getpixel((500,PHOTO_TOP+20))[3],0)
-                self.assertEqual(im.getpixel((500,bottom+20))[3],255)
+            frames=[]
+            for index,title in enumerate((short,long)):
+                frame=str(Path(temp)/f'frame{index}.png')
+                overlay=str(Path(temp)/f'overlay{index}.png')
+                render.make_frame({'title':title,'summary':'Resumo curto.'},
+                                  path=frame,photo=canvas)
+                self.assertEqual(frame_photo_bottom(frame), PHOTO_BOTTOM)
+                make_overlay(frame,overlay)
+                with Image.open(overlay) as im:
+                    self.assertEqual(im.getpixel((500,PHOTO_TOP+20))[3],0)
+                    self.assertEqual(im.getpixel((500,PHOTO_BOTTOM+20))[3],255)
+                with Image.open(frame) as im:
+                    self.assertEqual(im.getpixel((76,1432)), (237,23,56))
+                    frames.append(im.crop((72,1462,976,1640)).tobytes())
+            self.assertEqual(frames[0],frames[1])
+
 
 
 if __name__ == '__main__':
