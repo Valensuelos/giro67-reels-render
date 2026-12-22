@@ -1,6 +1,6 @@
 """Compositor editorial Giro 67; geometria compartilhada com vídeo."""
 import urllib.error
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageOps, PngImagePlugin
 from photo_quality import prepare_photo
 
 WIDTH, HEIGHT = 1080, 1920
@@ -25,16 +25,16 @@ def gradient(w, h, a, b):
     return s.resize((w,h)).convert('RGBA')
 
 
-def photo_overlay(im):
+def photo_overlay(im, photo_bottom=PHOTO_BOTTOM):
     """Só desenha na janela fotográfica; preserva transparência para vídeo."""
     grad = Image.new('RGBA', (1, 220))
     grad.putdata([(5,16,35,round(220*(y/219)**2)) for y in range(220)])
-    im.alpha_composite(grad.resize((WIDTH,220)), (0, PHOTO_BOTTOM-220))
+    im.alpha_composite(grad.resize((WIDTH,220)), (0, photo_bottom-220))
     d = ImageDraw.Draw(im)
     d.rectangle((0,PHOTO_TOP,WIDTH,PHOTO_TOP+5), fill=RED)
-    d.rectangle((0,PHOTO_BOTTOM-7,WIDTH,PHOTO_BOTTOM-1), fill=RED)
-    d.rounded_rectangle((72,1053,455,1120), radius=8, fill=RED)
-    d.text((94,1069),'ÚLTIMAS NOTÍCIAS',font=face(33,True),fill=WHITE)
+    d.rectangle((0,photo_bottom-7,WIDTH,photo_bottom-1), fill=RED)
+    d.rounded_rectangle((72,photo_bottom-98,455,photo_bottom-31), radius=8, fill=RED)
+    d.text((94,photo_bottom-82),'ÚLTIMAS NOTÍCIAS',font=face(33,True),fill=WHITE)
 
 
 TITLE_FONT_SIZE = 76
@@ -52,8 +52,54 @@ def _text_block(draw, value, x, y, width, height, size, max_lines, bold, fill, w
         draw.text((x-a, y+i*step-b), row, font=ft, fill=fill)
 
 
+MIN_PHOTO_BOTTOM = 721
+TITLE_X, TITLE_WIDTH = 104, 870
+
+
+def headline_rows(draw, title, ft, width=TITLE_WIDTH):
+    """Quebra todo o título, sem reticências ou limite de caracteres."""
+    rows = []
+    line = ''
+    for word in title.split():
+        candidate = (line + ' ' + word).strip()
+        if draw.textlength(candidate, font=ft) <= width-4:
+            line = candidate
+            continue
+        if line:
+            rows.append(line)
+        line = ''
+        while draw.textlength(word, font=ft) > width-4:
+            n = len(word)
+            while n > 1 and draw.textlength(word[:n], font=ft) > width-4:
+                n -= 1
+            rows.append(word[:n])
+            word = word[n:]
+        line = word
+    if line:
+        rows.append(line)
+    return rows
+
+
+def headline_layout(draw, title):
+    """Mantém 76 px; redistribui a foto e o resumo antes de reduzir a fonte."""
+    for size in range(TITLE_FONT_SIZE, 27, -2):
+        ft = face(size, True)
+        rows = headline_rows(draw, title, ft)
+        heights = [draw.textbbox((0,0), row, font=ft)[3] -
+                   draw.textbbox((0,0), row, font=ft)[1] for row in rows]
+        step = max(round(size*1.10), max(heights, default=size)+6)
+        height = (len(rows)-1)*step + (heights[-1] if heights else size)
+        for with_summary, end in ((True, 1436), (False, 1634)):
+            bottom = min(PHOTO_BOTTOM, end-41-height)
+            bottom -= (bottom-PHOTO_TOP) % 2
+            if bottom >= MIN_PHOTO_BOTTOM:
+                return ft, rows, step, height, bottom, with_summary
+    raise ValueError('Manchete excepcionalmente longa não cabe de forma legível; nenhuma palavra foi cortada.')
+
+
 def make_news_frame(meta,path,photo,logo,image_from_url,safe_text,font,wrapped_lines,write_lines):
-    title=safe_text(meta.get('title'),280)
+    raw_title=str(meta.get('title') or '')
+    title=safe_text(raw_title,len(raw_title))
     summary=safe_text(meta.get('summary'),800)
     if not title or not summary:
         raise ValueError('Título e resumo são obrigatórios')
@@ -78,16 +124,23 @@ def make_news_frame(meta,path,photo,logo,image_from_url,safe_text,font,wrapped_l
         d.text((540,198),'GIRO 67',font=face(114,True),fill=WHITE,anchor='mm')
     d=ImageDraw.Draw(im)
     d.text((540,318),'INFORMAÇÃO EM TEMPO REAL',font=face(30,True),fill='#d7e7fa',anchor='mm')
-    photo=prepare_photo(photo,(WIDTH,PHOTO_BOTTOM-PHOTO_TOP))
+    ft,rows,step,title_height,photo_bottom,with_summary=headline_layout(d,title)
+    photo=prepare_photo(photo,(WIDTH,photo_bottom-PHOTO_TOP))
     im.alpha_composite(photo.convert('RGBA'),(0,PHOTO_TOP))
-    photo_overlay(im)
+    photo_overlay(im,photo_bottom)
     d=ImageDraw.Draw(im)
-    d.rectangle((72,1190,82,1433),fill=RED)
-    _text_block(d,title,104,1192,870,248,TITLE_FONT_SIZE,3,True,WHITE,wrapped_lines)
-    d.line((72,1462,976,1462),fill='#3b5678',width=2)
-    _text_block(d,summary,72,1491,876,143,SUMMARY_FONT_SIZE,3,False,'#e1ebf8',wrapped_lines)
+    title_y=photo_bottom+41
+    d.rectangle((72,title_y-2,82,title_y+title_height),fill=RED)
+    for i,row in enumerate(rows):
+        a,b,_,_=d.textbbox((0,0),row,font=ft)
+        d.text((TITLE_X-a,title_y+i*step-b),row,font=ft,fill=WHITE)
+    if with_summary:
+        d.line((72,1462,976,1462),fill='#3b5678',width=2)
+        _text_block(d,summary,72,1491,876,143,SUMMARY_FONT_SIZE,3,False,'#e1ebf8',wrapped_lines)
     d.rounded_rectangle((72,1663,920,1747),radius=12,fill=RED)
     d.text((98,1681),'GIRO67.COM.BR',font=face(40,True),fill=WHITE)
     d.text((889,1698),'LEIA MAIS  →',font=face(28,True),fill=WHITE,anchor='rm')
     d.line((72,1774,920,1774),fill='#354f76',width=2)
-    im.convert('RGB').save(path,optimize=True)
+    info=PngImagePlugin.PngInfo()
+    info.add_text('g67_photo_bottom',str(photo_bottom))
+    im.convert('RGB').save(path,optimize=True,pnginfo=info)

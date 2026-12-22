@@ -45,6 +45,32 @@ class RenderUnitTest(unittest.TestCase):
             with Image.open(path) as img:
                 self.assertEqual(img.size, (1080, 1920))
 
+    def test_complete_headline_and_video_window(self):
+        import tempfile
+        from PIL import ImageDraw
+        from news_layout import headline_layout, TITLE_FONT_SIZE, PHOTO_TOP
+        from video_media import frame_photo_bottom, make_overlay
+        title = ('Governo de Mato Grosso do Sul anuncia novas medidas '
+                 'para apoiar famílias atingidas pelas fortes chuvas '
+                 'em diversos municípios da região')
+        canvas = Image.new('RGB', (1080,1920))
+        ft,rows,step,height,bottom,summary = headline_layout(ImageDraw.Draw(canvas),title)
+        self.assertEqual(ft.size,TITLE_FONT_SIZE)
+        self.assertEqual(' '.join(rows), title)
+        self.assertGreater(len(rows),3)
+        self.assertLess(bottom,1151)
+        self.assertEqual((bottom-PHOTO_TOP)%2,0)
+        with tempfile.TemporaryDirectory() as temp:
+            frame=str(Path(temp)/'frame.png')
+            overlay=str(Path(temp)/'overlay.png')
+            render.make_frame({'title':title,'summary':'Resumo curto.'},
+                              path=frame,photo=canvas)
+            self.assertEqual(frame_photo_bottom(frame),bottom)
+            make_overlay(frame,overlay)
+            with Image.open(overlay) as im:
+                self.assertEqual(im.getpixel((500,PHOTO_TOP+20))[3],0)
+                self.assertEqual(im.getpixel((500,bottom+20))[3],255)
+
 
 if __name__ == '__main__':
     unittest.main()

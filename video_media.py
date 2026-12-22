@@ -87,14 +87,24 @@ def extract_photo(source, target='source-poster.jpg'):
     img.load()
     return img
 
+def frame_photo_bottom(frame):
+    from news_layout import PHOTO_TOP, PHOTO_BOTTOM, MIN_PHOTO_BOTTOM
+    with Image.open(frame) as img:
+        bottom = int(img.info.get('g67_photo_bottom', PHOTO_BOTTOM))
+    if not MIN_PHOTO_BOTTOM <= bottom <= PHOTO_BOTTOM or (bottom-PHOTO_TOP)%2:
+        raise ValueError('Geometria da janela fotográfica inválida.')
+    return bottom
+
+
 def make_overlay(frame='frame.png', target='overlay.png'):
     """Usa a mesma moldura das fotografias com janela transparente."""
-    from news_layout import photo_overlay, PHOTO_TOP, PHOTO_BOTTOM
+    from news_layout import photo_overlay, PHOTO_TOP
+    bottom = frame_photo_bottom(frame)
     im = Image.open(frame).convert('RGBA')
     if im.size != (WIDTH, HEIGHT):
         raise ValueError('A arte precisa ter 1080 x 1920 pixels.')
-    im.paste((0,0,0,0), (0,PHOTO_TOP,WIDTH,PHOTO_BOTTOM))
-    photo_overlay(im)
+    im.paste((0,0,0,0), (0,PHOTO_TOP,WIDTH,bottom))
+    photo_overlay(im,bottom)
     im.save(target)
     return target
 
@@ -103,6 +113,7 @@ def render_video(source='source.mp4', frame='frame.png', target='reel.mp4',
                  seconds=28, music=True):
     duration, has_audio = probe_video(source)
     duration = min(45.0, max(3.0, float(seconds)), duration)
+    bottom = frame_photo_bottom(frame)
     overlay = make_overlay(frame)
     inputs = ['-i', source, '-loop', '1', '-framerate', '30', '-i', overlay]
     if has_audio:
@@ -117,8 +128,8 @@ def render_video(source='source.mp4', frame='frame.png', target='reel.mp4',
         audio_map = '2:a:0'
         print('Vídeo sem áudio: usando trilha Breaking News.' if music else 'Vídeo sem áudio: faixa silenciosa.')
     graph = (
-        f'[0:v]scale={WIDTH}:{VIDEO_BOTTOM-VIDEO_TOP}:force_original_aspect_ratio=increase,'
-        f'crop={WIDTH}:{VIDEO_BOTTOM-VIDEO_TOP},setsar=1,'
+        f'[0:v]scale={WIDTH}:{bottom-VIDEO_TOP}:force_original_aspect_ratio=increase,'
+        f'crop={WIDTH}:{bottom-VIDEO_TOP},setsar=1,'
         'eq=contrast=1.08:brightness=0.012:saturation=1.11,'
         'unsharp=5:5:0.45:3:3:0.0,'
         f'pad={WIDTH}:{HEIGHT}:0:{VIDEO_TOP}:color=black,format=rgba[base];'
