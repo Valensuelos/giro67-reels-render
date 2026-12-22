@@ -37,23 +37,19 @@ def photo_overlay(im):
     d.text((94,1069),'ÚLTIMAS NOTÍCIAS',font=face(33,True),fill=WHITE)
 
 
-def _text_block(draw, value, x, y, width, height, sizes, max_lines, bold, fill, wrap):
-    """Ajuste por linhas e altura; sinaliza truncamento apenas se necessário."""
-    chosen = None
-    for size in sizes:
-        ft = face(size,bold)
-        rows = wrap(draw,value,ft,width,999)
-        step = round(size*1.19)
-        if len(rows)<=max_lines and len(rows)*step<=height:
-            chosen=(ft,rows,step); break
-    if chosen is None:
-        size=sizes[-1]; ft=face(size,bold); step=round(size*1.19)
-        rows=wrap(draw,value,ft,width,max(1,min(max_lines,height//step)))
-        chosen=(ft,rows,step)
-    ft,rows,step=chosen
-    for i,row in enumerate(rows):
-        a,b,c,e=draw.textbbox((0,0),row,font=ft)
-        draw.text((x-a,y+i*step-b),row,font=ft,fill=fill)
+TITLE_FONT_SIZE = 76
+SUMMARY_FONT_SIZE = 38
+
+
+def _text_block(draw, value, x, y, width, height, size, max_lines, bold, fill, wrap):
+    """Tipografia fixa em todos os Reels; excesso de texto recebe reticências."""
+    ft = face(size, bold)
+    step = round(size * 1.10)
+    limit = max(1, min(max_lines, 1 + (height - size) // step))
+    rows = wrap(draw, value, ft, width, limit)
+    for i, row in enumerate(rows):
+        a, b, c, e = draw.textbbox((0, 0), row, font=ft)
+        draw.text((x-a, y+i*step-b), row, font=ft, fill=fill)
 
 
 def make_news_frame(meta,path,photo,logo,image_from_url,safe_text,font,wrapped_lines,write_lines):
@@ -87,9 +83,9 @@ def make_news_frame(meta,path,photo,logo,image_from_url,safe_text,font,wrapped_l
     photo_overlay(im)
     d=ImageDraw.Draw(im)
     d.rectangle((72,1190,82,1433),fill=RED)
-    _text_block(d,title,104,1192,870,248,list(range(76,45,-2)),4,True,WHITE,wrapped_lines)
+    _text_block(d,title,104,1192,870,248,TITLE_FONT_SIZE,3,True,WHITE,wrapped_lines)
     d.line((72,1462,976,1462),fill='#3b5678',width=2)
-    _text_block(d,summary,72,1491,876,143,list(range(38,27,-2)),3,False,'#e1ebf8',wrapped_lines)
+    _text_block(d,summary,72,1491,876,143,SUMMARY_FONT_SIZE,3,False,'#e1ebf8',wrapped_lines)
     d.rounded_rectangle((72,1663,920,1747),radius=12,fill=RED)
     d.text((98,1681),'GIRO67.COM.BR',font=face(40,True),fill=WHITE)
     d.text((889,1698),'LEIA MAIS  →',font=face(28,True),fill=WHITE,anchor='rm')
