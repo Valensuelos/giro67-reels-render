@@ -160,10 +160,10 @@ def render_mp4(frame='frame.png', path='reel.mp4', seconds=28):
         audio_input = ['-f', 'lavfi', '-i',
                        'anullsrc=channel_layout=stereo:sample_rate=44100']
     args = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y',
-            '-loop', '1', '-framerate', '20', '-i', frame] + audio_input + [
+            '-loop', '1', '-framerate', '30', '-i', frame] + audio_input + [
             '-t', str(duration), '-c:v', 'libx264', '-preset', 'fast',
-            '-crf', '20', '-pix_fmt', 'yuv420p', '-r', '20', '-c:a', 'aac',
-            '-b:a', '112k', '-ar', '44100', '-ac', '2',
+            '-crf', '18', '-maxrate', '6M', '-bufsize', '8M', '-pix_fmt', 'yuv420p', '-r', '30', '-c:a', 'aac',
+            '-b:a', '128k', '-ar', '44100', '-ac', '2',
             '-movflags', '+faststart', '-shortest', path]
     subprocess.run(args, check=True, timeout=600)
     size = Path(path).stat().st_size

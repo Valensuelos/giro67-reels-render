@@ -88,39 +88,13 @@ def extract_photo(source, target='source-poster.jpg'):
     return img
 
 def make_overlay(frame='frame.png', target='overlay.png'):
-    """Preserva o cabeçalho e os painéis; abre janela para vídeo em movimento."""
+    """Usa a mesma moldura das fotografias com janela transparente."""
+    from news_layout import photo_overlay, PHOTO_TOP, PHOTO_BOTTOM
     im = Image.open(frame).convert('RGBA')
     if im.size != (WIDTH, HEIGHT):
         raise ValueError('A arte precisa ter 1080 x 1920 pixels.')
-    dr = ImageDraw.Draw(im)
-    dr.rectangle((0, VIDEO_TOP, WIDTH, VIDEO_BOTTOM), fill=(0, 0, 0, 0))
-    # Recoloca a divisão curva do cabeçalho por cima do vídeo.
-    dr.polygon([(0,399),(0,445),(160,420),(510,439),(820,433),
-                (1080,397),(1080,384),(0,384)], fill='#082764')
-    dr.line([(0,420),(260,428),(540,438),(850,429),(1080,410)],
-            fill='#e51d43', width=7, joint='curve')
-    # Transição da área de vídeo para o selo editorial.
-    for y in range(973, VIDEO_BOTTOM + 1, 2):
-        a = min(230, int(230*((y-973)/(VIDEO_BOTTOM-973))**1.65))
-        dr.rectangle((0, y, WIDTH, min(VIDEO_BOTTOM, y+1)),
-                     fill=(1,12,42,a))
-    dr.polygon([(20,1077),(513,1077),(487,1159),(5,1159)], fill='#061435')
-    dr.polygon([(25,1072),(509,1072),(483,1148),(3,1148)], fill='#e51d43')
-    ft = None
-    for candidate in (
-        '/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-BoldOblique.ttf',
-        'DejaVuSansCondensed-BoldOblique.ttf', 'DejaVuSans-Bold.ttf'
-    ):
-        try:
-            ft = ImageFont.truetype(candidate, 47)
-            break
-        except OSError:
-            pass
-    if ft is None:
-        ft = ImageFont.load_default(size=47)
-    dr.text((44,1090), 'ÚLTIMAS NOTÍCIAS', font=ft, fill='#ffffff', stroke_width=1)
-    for x in (522,564,606):
-        dr.polygon([(x,1088),(x+24,1088),(x-4,1140),(x-28,1140)], fill='#e51d43')
+    im.paste((0,0,0,0), (0,PHOTO_TOP,WIDTH,PHOTO_BOTTOM))
+    photo_overlay(im)
     im.save(target)
     return target
 
@@ -130,7 +104,7 @@ def render_video(source='source.mp4', frame='frame.png', target='reel.mp4',
     duration, has_audio = probe_video(source)
     duration = min(45.0, max(3.0, float(seconds)), duration)
     overlay = make_overlay(frame)
-    inputs = ['-i', source, '-loop', '1', '-framerate', '20', '-i', overlay]
+    inputs = ['-i', source, '-loop', '1', '-framerate', '30', '-i', overlay]
     if has_audio:
         audio_map = '0:a:0'
         print('Vídeo com áudio original: Breaking News desativada.')
@@ -153,8 +127,8 @@ def render_video(source='source.mp4', frame='frame.png', target='reel.mp4',
     )
     args = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y'] + inputs + [
         '-filter_complex', graph, '-map', '[outv]', '-map', audio_map,
-        '-t', str(round(duration, 2)), '-r', '20', '-c:v', 'libx264',
-        '-preset', 'fast', '-crf', '21', '-pix_fmt', 'yuv420p',
+        '-t', str(round(duration, 2)), '-r', '30', '-c:v', 'libx264',
+        '-preset', 'fast', '-crf', '19', '-maxrate', '6M', '-bufsize', '8M', '-pix_fmt', 'yuv420p',
         '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2',
         '-movflags', '+faststart', '-shortest', target,
     ]

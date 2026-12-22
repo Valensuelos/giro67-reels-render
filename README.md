@@ -16,3 +16,7 @@ Repositório público, apenas código. Não incluir tokens, arquivos de mídia, 
 A logo é carregada do manifesto WordPress; o compositor desenha a identidade azul/vermelha do Giro 67 e usa uma geometria compartilhada para foto e vídeo. A moldura opaca da versão 1.0.0 não é utilizada como overlay. Trilha musical somente a partir da biblioteca autorizada do próprio Giro 67; sem faixa padrão externa. Vídeo com áudio original preserva esse áudio.
 
 Adaptação do renderizador público do Terra de Heróis. O primeiro teste de ponta a ponta deve ser realizado com publicação automática desativada.
+
+## Revisão editorial
+
+Compositor próprio azul-marinho/vermelho, manchete ajustável, logo original, foto de origem em tamanho integral e layout compartilhado com vídeo. Codificação H.264 a 30 fps, CRF 18 (foto) ou 19 (vídeo), com limite de taxa e tamanho. A versão WordPress 1.0.1 acompanha a fila em tempo real e permite regenerar prévias ainda não enviadas. Renderizações antigas não são substituídas automaticamente. Não é possível recuperar detalhes ausentes em imagens de origem de baixa resolução.
