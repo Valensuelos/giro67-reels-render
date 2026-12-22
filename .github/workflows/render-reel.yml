@@ -1,0 +1,73 @@
+name: Giro 67 - Renderizar Reels
+run-name: 'Reels #${{ inputs.job_id }}'
+
+# Exclusivamente disparo autenticado. Secrets nunca são usados por PR/push.
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: 'ID do Reels no WordPress (0 = somente testes, sem conexão ou publicação)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 'giro67-reels-${{ inputs.job_id }}'
+  cancel-in-progress: false
+
+jobs:
+  render:
+    name: Gerar MP4 e devolver ao WordPress
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Obter renderizador
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Configurar Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Preparar FFmpeg e Pillow (sem apt-get)
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check --only-binary=:all: \
+            --retries 2 --timeout 20 Pillow==12.0.0 imageio-ffmpeg==0.6.0
+          mkdir -p "$RUNNER_TEMP/bin"
+          python - <<'PY'
+          import imageio_ffmpeg
+          import os
+          from pathlib import Path
+          ffmpeg = Path(imageio_ffmpeg.get_ffmpeg_exe()).resolve()
+          target = Path(os.environ['RUNNER_TEMP']) / 'bin' / 'ffmpeg'
+          target.symlink_to(ffmpeg)
+          print("FFmpeg pronto:", ffmpeg.name)
+          PY
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Verificar dependências e testes locais
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -c "from PIL import Image; import imageio_ffmpeg; print('Pillow e FFmpeg disponíveis')"
+          ffmpeg -hide_banner -encoders | grep 'libx264' >/dev/null
+          ffmpeg -hide_banner -filters | grep 'unsharp' >/dev/null
+          python -m unittest discover -s tests -v
+
+      - name: Gerar e enviar MP4
+        if: inputs.job_id != '0'
+        timeout-minutes: 8
+        env:
+          ANR_SITE_URL: ${{ secrets.ANR_SITE_URL }}
+          ANR_SHARED_SECRET: ${{ secrets.ANR_SHARED_SECRET }}
+          ANR_JOB_ID: ${{ inputs.job_id }}
+          ANR_MUSIC_ENABLED: ${{ vars.ANR_MUSIC_ENABLED || 'true' }}
+        run: python render.py
