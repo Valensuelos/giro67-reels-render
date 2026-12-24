@@ -54,82 +54,105 @@ def _text_block(draw, value, x, y, width, height, size, max_lines, bold, fill, w
 
 
 MIN_PHOTO_BOTTOM = PHOTO_BOTTOM
-TITLE_Y, TITLE_HEIGHT, TITLE_LINES = 1192, 248, 3
+TITLE_Y, TITLE_HEIGHT, TITLE_LINES = 1192, 248, 4
 TITLE_X, TITLE_WIDTH = 104, 870
 
 
 def headline_rows(draw, title, ft, width=TITLE_WIDTH):
-    """Quebra todo o título, sem reticências ou limite de caracteres."""
-    rows = []
-    line = ''
+    """Quebra apenas entre palavras; nunca fragmenta uma palavra."""
+    rows, line = [], ''
     for word in title.split():
+        if draw.textlength(word, font=ft) > width - 4:
+            return []
         candidate = (line + ' ' + word).strip()
-        if draw.textlength(candidate, font=ft) <= width-4:
+        if draw.textlength(candidate, font=ft) <= width - 4:
             line = candidate
-            continue
-        if line:
-            rows.append(line)
-        line = ''
-        while draw.textlength(word, font=ft) > width-4:
-            n = len(word)
-            while n > 1 and draw.textlength(word[:n], font=ft) > width-4:
-                n -= 1
-            rows.append(word[:n])
-            word = word[n:]
-        line = word
+        else:
+            if line:
+                rows.append(line)
+            line = word
     if line:
         rows.append(line)
     return rows
 
 
+HEADLINE_MIN_SIZE = 56
+HEADLINE_SIZES = (76, 72, 68, 64, 60, HEADLINE_MIN_SIZE)
+_ELLIPSIS = re.compile(r'\u2026|\.{2,}')
+_ABBREVIATION = re.compile(r'\b(?:Dr|Dra|Sr|Sra|Prof|Profa|Av|Gov|Dep|Pres|etc|n|art|ex|pág|min|seg)\.$|\b[A-Z]\.$', re.I)
+_STOPWORDS = frozenset('a o as os de da do das dos em no na nos nas ao aos por para com um uma uns umas e ou que se sua seu suas seus mais após sobre entre pelo pela pelos pelas nesta neste foi são ser'.split())
+
+
+def _complete_sentences(value):
+    """Frases fechadas por pontuação, sem reticências ou trechos cortados."""
+    text = ' '.join(str(value or '').split())
+    start = 0
+    for match in re.finditer(r'[.!?]+(?=\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9“"]|$)', text):
+        sentence = text[start:match.end()].strip()
+        if _ABBREVIATION.search(sentence):
+            continue
+        start = match.end()
+        if not _ELLIPSIS.search(sentence) and len(sentence.split()) >= 5:
+            yield sentence
+
+
+def _keywords(value):
+    return {w for w in re.findall(r'[^\W\d_]+', value.casefold(), re.UNICODE)
+            if len(w) >= 3 and w not in _STOPWORDS}
+
+
 def headline_layout(draw, title, summary=''):
-    """Área e fonte fixas; encurta o texto, nunca a janela de mídia."""
-    ft = face(TITLE_FONT_SIZE, True)
-    step = round(TITLE_FONT_SIZE * 1.10)
+    """Mantém a janela editorial fixa e nunca publica um título cortado."""
+    title = ' '.join(str(title or '').split())
 
     def fit(value):
-        rows = headline_rows(draw, value, ft)
-        if not rows or len(rows) > TITLE_LINES:
+        if not value or _ELLIPSIS.search(value):
             return None
-        for i, row in enumerate(rows):
-            left, top, right, bottom = draw.textbbox((0,0), row, font=ft)
-            if right-left > TITLE_WIDTH or i*step+bottom-top > TITLE_HEIGHT:
-                return None
-        return rows
-
-    rows = fit(title)
-    if rows:
-        return ft, rows, step
-
-    # Uma frase completa do próprio título é preferível ao corte.
-    sentences = re.split(r'(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ])', title)
-    if len(sentences) > 1 and len(sentences[0].split()) >= 5:
-        rows = fit(sentences[0])
-        if rows:
-            return ft, rows, step
-
-    # Sem inferir fatos: preserva palavras originais e sinaliza a abreviação.
-    words = title.split()
-    for n in range(len(words)-1, 0, -1):
-        prefix = ' '.join(words[:n]).rstrip(' ,;:-–—')
-        if prefix:
-            rows = fit(prefix+'…')
-            if rows:
+        for size in HEADLINE_SIZES:
+            ft = face(size, True)
+            step = round(size * 1.10)
+            rows = headline_rows(draw, value, ft)
+            if not rows or len(rows) > TITLE_LINES:
+                continue
+            if all(
+                right-left <= TITLE_WIDTH and i*step+bottom-top <= TITLE_HEIGHT
+                for i, row in enumerate(rows)
+                for left, top, right, bottom in [draw.textbbox((0, 0), row, font=ft)]
+            ):
                 return ft, rows, step
+        return None
 
-    # Caso excepcional (uma palavra sem espaços longa demais).
-    # Usa uma frase da descrição somente se couber integralmente.
-    for sentence in re.split(r'(?<=[.!?])\s+', summary):
-        if len(sentence.split()) >= 4:
-            rows = fit(sentence)
-            if rows:
-                return ft, rows, step
-    prefix = words[0] if words else title
-    for n in range(len(prefix), 0, -1):
-        rows = fit(prefix[:n]+'…')
-        if rows:
-            return ft, rows, step
-    return ft, ['Notícia do Giro 67'], step
+    # A manchete original sempre tem prioridade. Só a composição tipográfica
+    # pode variar dentro da mesma janela; foto, resumo e rodapé não se movem.
+    original = fit(title)
+    if original:
+        return original
+
+    # Se o original tiver duas frases, sua primeira frase completa pode servir
+    # de manchete, desde que caiba inteira.
+    for sentence in _complete_sentences(title):
+        if not title.startswith(sentence):
+            break
+        alternative = fit(sentence)
+        if alternative:
+            return alternative
+        break
+
+    # Alternativa editorial extraída de uma frase completa da própria matéria.
+    # Exige assunto em comum; não inventa nomes, números ou fatos.
+    keywords = _keywords(title)
+    candidates = []
+    for sentence in _complete_sentences(summary):
+        shared = len(keywords & _keywords(sentence))
+        if shared >= 2:
+            alternative = fit(sentence)
+            if alternative:
+                candidates.append((shared, -len(sentence), alternative))
+    if candidates:
+        return max(candidates, key=lambda item: item[:2])[2]
+
+    # Em caso excepcional, a geração falha em vez de publicar frase mutilada.
+    raise ValueError('Manchete longa sem alternativa editorial completa que caiba no campo fixo.')
 
 
 def make_news_frame(meta,path,photo,logo,image_from_url,safe_text,font,wrapped_lines,write_lines):
