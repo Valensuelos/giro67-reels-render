@@ -53,20 +53,19 @@ class RenderUnitTest(unittest.TestCase):
                                  TITLE_HEIGHT)
         from video_media import frame_photo_bottom, make_overlay
         short = 'Giro 67 informa'
-        long = ('Governo de Mato Grosso do Sul anuncia novas medidas '
-                'para apoiar famílias atingidas pelas fortes chuvas '
-                'em diversos municípios da região')
+        long = ('Torre de TV: grupo fica preso em elevador um dia '
+                'após reabertura do mirante')
         canvas = Image.new('RGB', (1080,1920))
         painter = ImageDraw.Draw(canvas)
         ft, rows, step = headline_layout(painter, short)
         self.assertEqual(' '.join(rows), short)
         ft2, rows2, step2 = headline_layout(painter, long)
         self.assertEqual(ft.size, TITLE_FONT_SIZE)
-        self.assertEqual(ft2.size, TITLE_FONT_SIZE)
-        self.assertEqual(step, step2)
+        self.assertGreaterEqual(ft2.size, 48)
+        self.assertLessEqual(ft2.size, TITLE_FONT_SIZE)
         self.assertLessEqual(len(rows2), TITLE_LINES)
-        self.assertTrue(rows2[-1].endswith('…'))
-        self.assertTrue(long.startswith(' '.join(rows2).rstrip('…')))
+        self.assertEqual(' '.join(rows2), long)
+        self.assertNotIn('…', ' '.join(rows2))
         for i, row in enumerate(rows2):
             left, top, right, bottom = painter.textbbox((0,0),row,font=ft2)
             self.assertLessEqual(right-left, TITLE_WIDTH)
@@ -88,6 +87,49 @@ class RenderUnitTest(unittest.TestCase):
                     frames.append(im.crop((72,1462,976,1640)).tobytes())
             self.assertEqual(frames[0],frames[1])
 
+
+
+    def test_real_headlines_without_truncation(self):
+        from PIL import ImageDraw
+        from news_layout import (headline_layout, TITLE_WIDTH, TITLE_HEIGHT,
+                                 TITLE_LINES, TITLE_Y, TITLE_X, PHOTO_BOTTOM)
+        self.assertEqual((TITLE_X, TITLE_Y, TITLE_WIDTH, TITLE_HEIGHT, PHOTO_BOTTOM),
+                         (104, 1192, 870, 248, 1151))
+        draw = ImageDraw.Draw(Image.new('RGB', (1080, 1920)))
+        titles = [
+            'Polícia investiga morte de mulher após procedimento nos glúteos em BH',
+            'Conanda critica decreto que suspende regras sobre aborto legal',
+            'Gosta de cantar? Coro Vozes Pantaneiras abre 20 vagas em janeiro',
+            'Vai viajar? Saiba o que não pode faltar no kit de primeiros socorros',
+            'Torre de TV: grupo fica preso em elevador um dia após reabertura do mirante',
+            'PM dispersa multidão e encerra baile funk na madrugada de Natal em SP',
+            'Preso por matar jovem em frente de casa diz que foi ameaçado por faccionado',
+            'Dono de distribuidora de bebidas é morto a tiros dentro de carro no Entorno',
+            'Visitação ao mirante da Torre de TV é suspensa após pane em elevador',
+            'Reignição de incêndio leva bombeiros de volta à 25 de Março após 12 dias',
+            'China ameaça “contramedidas resolutas” após Trump apoiar restrição a chips',
+            'Endrick ainda sonha com transferência para o Milan apesar de veto do Real',
+        ]
+        for title in titles:
+            with self.subTest(title=title):
+                font, rows, step = headline_layout(draw, title)
+                self.assertEqual(' '.join(rows), title)
+                self.assertLessEqual(len(rows), TITLE_LINES)
+                for i, row in enumerate(rows):
+                    left, top, right, bottom = draw.textbbox((0, 0), row, font=font)
+                    self.assertLessEqual(right-left, TITLE_WIDTH)
+                    self.assertLessEqual(i*step+bottom-top, TITLE_HEIGHT)
+
+    def test_long_headline_fallback_and_no_mutilation(self):
+        from PIL import ImageDraw
+        from news_layout import headline_layout
+        draw = ImageDraw.Draw(Image.new('RGB', (1080, 1920)))
+        title = 'Governo anuncia novas medidas ' + (
+            'para apoiar famílias atingidas pelas fortes chuvas ' * 8)
+        summary = 'Governo anuncia novas medidas para apoiar famílias atingidas.'
+        self.assertEqual(' '.join(headline_layout(draw, title, summary)[1]), summary)
+        with self.assertRaises(ValueError):
+            headline_layout(draw, 'X' * 1000)
 
 
 if __name__ == '__main__':
