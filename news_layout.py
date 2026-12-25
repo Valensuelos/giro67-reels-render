@@ -105,10 +105,10 @@ def headline_layout(draw, title, summary=''):
     """Mantém a janela editorial fixa e nunca publica um título cortado."""
     title = ' '.join(str(title or '').split())
 
-    def fit(value):
+    def fit(value, sizes=HEADLINE_SIZES):
         if not value or _ELLIPSIS.search(value):
             return None
-        for size in HEADLINE_SIZES:
+        for size in sizes:
             ft = face(size, True)
             step = round(size * 1.10)
             rows = headline_rows(draw, value, ft)
@@ -150,6 +150,11 @@ def headline_layout(draw, title, summary=''):
                 candidates.append((shared, -len(sentence), alternative))
     if candidates:
         return max(candidates, key=lambda item: item[:2])[2]
+
+    # Último recurso: tenta o título integral com fonte ainda legível.
+    original = fit(title, (52, 48))
+    if original:
+        return original
 
     # Em caso excepcional, a geração falha em vez de publicar frase mutilada.
     raise ValueError('Manchete longa sem alternativa editorial completa que caiba no campo fixo.')
